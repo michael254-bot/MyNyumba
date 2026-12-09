@@ -1166,7 +1166,9 @@ def _client_ip():
 #   pages      300 / minute     (a page load is one request; static files aren't counted)
 #   API reads  120 / minute
 #   API writes  30 / minute     (POST, PUT, PATCH, DELETE)
-#   API burst   20 / second
+#   API burst   20 / second  (not media uploads)
+#   media      150 / minute     (photo/video sign, save and delete: a full listing
+#                                with 15 photos and 2 videos is about 35 calls)
 # Visitors who probe for WordPress, .env, .git and similar get a 404, and after
 # 5 probes in 10 minutes they're blocked for an hour. Anyone who keeps hitting
 # the limits (25 refusals in 10 minutes) is blocked for 15 minutes.
@@ -1178,6 +1180,8 @@ LIMIT_PAGES_PER_MIN  = _env_int("RATE_LIMIT_PAGES_PER_MIN", 300)
 LIMIT_READS_PER_MIN  = _env_int("RATE_LIMIT_API_READS_PER_MIN", 120)
 LIMIT_WRITES_PER_MIN = _env_int("RATE_LIMIT_API_WRITES_PER_MIN", 30)
 LIMIT_BURST_PER_SEC  = _env_int("RATE_LIMIT_API_BURST_PER_SEC", 20)
+LIMIT_MEDIA_PER_MIN  = _env_int("RATE_LIMIT_MEDIA_PER_MIN", 150)
+_MEDIA_RE            = re.compile(r"^/api/listings/[^/]+/media(/|$)")
 RATE_LIMITS_ON       = os.getenv("RATE_LIMITS", "true").lower() != "false"
 MAX_JSON_BYTES       = 1 * 1024 * 1024      # API bodies are small; only the media fallback takes files
 
@@ -1248,9 +1252,18 @@ def _request_guard():
 
     if api:
         write = request.method in ("POST", "PUT", "PATCH", "DELETE")
-        over = (_rate_limited(f"burst:{ip}", LIMIT_BURST_PER_SEC, 1)
-                or (_rate_limited(f"w:{ip}", LIMIT_WRITES_PER_MIN, 60) if write
-                    else _rate_limited(f"r:{ip}", LIMIT_READS_PER_MIN, 60)))
+        if _MEDIA_RE.match(path):
+            # Uploads run 3 at a time and can be quick on fast connections, so they
+            # skip the per-second burst check; landlord login + this cap bound them
+            over = _rate_limited(f"m:{ip}", LIMIT_MEDIA_PER_MIN, 60)
+            if over:
+                return _too_many(60, api)
+            return None
+        if write:
+            bucket = _rate_limited(f"w:{ip}", LIMIT_WRITES_PER_MIN, 60)
+        else:
+            bucket = _rate_limited(f"r:{ip}", LIMIT_READS_PER_MIN, 60)
+        over = _rate_limited(f"burst:{ip}", LIMIT_BURST_PER_SEC, 1) or bucket
     else:
         over = _rate_limited(f"p:{ip}", LIMIT_PAGES_PER_MIN, 60)
 

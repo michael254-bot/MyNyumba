@@ -55,7 +55,9 @@ const Uploader = (() => {
   function extOf(file) {
     const m = /\.([a-z0-9]+)$/i.exec(file.name || '');
     if (m) return m[1].toLowerCase();
-    return (file.type.split('/')[1] || 'bin').replace('jpeg', 'jpg').replace('quicktime', 'mov');
+    // Files with no extension (some Android galleries): work it out from the type
+    const sub = (file.type.split('/')[1] || 'bin').toLowerCase();
+    return ({ jpeg: 'jpg', quicktime: 'mov', '3gpp': '3gp', '3gpp2': '3gp', 'x-m4v': 'm4v' })[sub] || sub;
   }
 
   /* XHR so we get upload progress (fetch can't report it) */
