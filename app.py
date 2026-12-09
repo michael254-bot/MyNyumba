@@ -271,10 +271,14 @@ def webmanifest():
     return send_from_directory(os.path.join(app.root_path, "static"), "site.webmanifest",
                                mimetype="application/manifest+json", max_age=60 * 60 * 24)
 
+import seo
+page_meta = seo.init(app, get_db)
+
 @app.route("/")
 @app.route("/<path:path>")
 def index(path=""):
-    return render_template("index.html", v=ASSET_VERSION)
+    meta = page_meta(path, request.args)
+    return render_template("index.html", v=ASSET_VERSION, meta=meta), meta.get("status", 200)
 
 # ── AUTH ─────────────────────────────────────────────────────────────────────
 @app.route("/api/auth/register", methods=["POST"])
