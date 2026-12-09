@@ -7,6 +7,7 @@ import hashlib
 import uuid
 import base64
 import threading
+import secrets
 import mimetypes
 import requests
 from datetime import datetime, timezone
@@ -24,7 +25,11 @@ from supabase import create_client, Client
 load_dotenv()
 
 app = Flask(__name__)
-app.secret_key = os.getenv("FLASK_SECRET_KEY", "dev-secret-key")
+app.secret_key = os.getenv("FLASK_SECRET_KEY") or secrets.token_hex(32)
+if not os.getenv("FLASK_SECRET_KEY"):
+    print("WARNING: FLASK_SECRET_KEY is not set; using a random key for this process")
+app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax",
+                  SESSION_COOKIE_SECURE=os.getenv("FLASK_ENV") != "development")
 # The site and API share one origin, so cross-origin access stays off unless
 # ALLOWED_ORIGINS lists other front-ends (comma separated).
 _origins = [o.strip() for o in os.getenv("ALLOWED_ORIGINS", "").split(",") if o.strip()]
@@ -888,7 +893,8 @@ def sign_media_upload(user, listing_id):
         if r.status_code >= 300 or not signed:
             return jsonify({"error": body.get("message") or "Storage refused the upload"}), 502
     except Exception as e:
-        return jsonify({"error": f"Storage unavailable: {e}"}), 502
+        print("STORAGE SIGN ERROR:", e)
+        return jsonify({"error": "Storage is unavailable right now. Try again in a minute."}), 502
     return jsonify({
         "path": path,
         "upload_url": f"{SUPABASE_URL}/storage/v1{signed}",
@@ -922,9 +928,12 @@ def upload_media(user, listing_id):
     file       = request.files["file"]
     media_type = "video" if request.form.get("media_type") == "video" else "photo"
     ext        = (file.filename.rsplit(".",1)[-1].lower() if "." in (file.filename or "") else "")[:5] or ("mp4" if media_type == "video" else "jpg")
+    allowed    = VIDEO_EXTS if media_type == "video" else PHOTO_EXTS
+    if ext not in allowed:
+        conn.close(); return jsonify({"error": f"That file type isn't supported. Use {', '.join(sorted(allowed))}."}), 400
     filename   = f"{listing_id}/{uuid.uuid4()}.{ext}"
     file_bytes = file.read()
-    mime       = file.mimetype if file.mimetype and file.mimetype != "application/octet-stream" else _media_mime(ext, media_type)
+    mime       = _media_mime(ext, media_type)   # from the extension, never from the browser
 
     try:
         supabase_admin.storage.from_(MEDIA_BUCKET).upload(filename, file_bytes, {"content-type": mime})
@@ -1150,6 +1159,119 @@ def _client_ip():
         return real
     addr = request.remote_addr or ""
     return None if addr in ("127.0.0.1", "::1", "") else addr
+
+# ── Site-wide request limits and scanner blocking ────────────────────────────
+# Per visitor IP, per worker process. Generous enough that real people never
+# notice; tight enough that scrapers, bots and flood attempts get cut off.
+#   pages      300 / minute     (a page load is one request; static files aren't counted)
+#   API reads  120 / minute
+#   API writes  30 / minute     (POST, PUT, PATCH, DELETE)
+#   API burst   20 / second  (not media uploads)
+#   media      150 / minute     (photo/video sign, save and delete: a full listing
+#                                with 15 photos and 2 videos is about 35 calls)
+# Visitors who probe for WordPress, .env, .git and similar get a 404, and after
+# 5 probes in 10 minutes they're blocked for an hour. Anyone who keeps hitting
+# the limits (25 refusals in 10 minutes) is blocked for 15 minutes.
+def _env_int(name, default):
+    try: return int(os.getenv(name, default))
+    except ValueError: return default
+
+LIMIT_PAGES_PER_MIN  = _env_int("RATE_LIMIT_PAGES_PER_MIN", 300)
+LIMIT_READS_PER_MIN  = _env_int("RATE_LIMIT_API_READS_PER_MIN", 120)
+LIMIT_WRITES_PER_MIN = _env_int("RATE_LIMIT_API_WRITES_PER_MIN", 30)
+LIMIT_BURST_PER_SEC  = _env_int("RATE_LIMIT_API_BURST_PER_SEC", 20)
+LIMIT_MEDIA_PER_MIN  = _env_int("RATE_LIMIT_MEDIA_PER_MIN", 150)
+_MEDIA_RE            = re.compile(r"^/api/listings/[^/]+/media(/|$)")
+RATE_LIMITS_ON       = os.getenv("RATE_LIMITS", "true").lower() != "false"
+MAX_JSON_BYTES       = 1 * 1024 * 1024      # API bodies are small; only the media fallback takes files
+
+_SCANNER_RE = re.compile(
+    r"(\.php\d?$|\.asp|\.aspx|\.jsp|\.cgi|/\.env|/\.git|/\.svn|/\.hg|/\.aws|/\.ssh|/\.ds_store|"
+    r"/wp-|/wordpress|/xmlrpc|/phpmyadmin|/pma/|/cgi-bin|/vendor/|/actuator|/server-status|"
+    r"/boaform|/hnap1|/\.well-known/(?!acme-challenge|security\.txt))", re.I)
+_blocked = {}            # ip -> unblock time
+_blocked_lock = threading.Lock()
+
+def _is_blocked(ip):
+    with _blocked_lock:
+        until = _blocked.get(ip)
+        if until and until > time.time():
+            return until
+        _blocked.pop(ip, None)
+    return None
+
+def _block(ip, seconds, reason):
+    with _blocked_lock:
+        _blocked[ip] = time.time() + seconds
+        if len(_blocked) > 50000:
+            now = time.time()
+            for k in [k for k, v in _blocked.items() if v < now]:
+                _blocked.pop(k, None)
+    print(f"BLOCKED {ip} for {seconds}s: {reason}")
+
+def _too_many(retry_after, api):
+    msg = "Too many requests. Slow down and try again in a minute."
+    if api:
+        resp = jsonify({"error": msg})
+    else:
+        resp = app.response_class(msg, mimetype="text/plain")
+    resp.status_code = 429
+    resp.headers["Retry-After"] = str(int(max(1, retry_after)))
+    return resp
+
+@app.before_request
+def _request_guard():
+    path = request.path
+    api  = path.startswith("/api/")
+
+    # Oversized bodies are refused before Flask reads them
+    if api and request.content_length and request.content_length > MAX_JSON_BYTES \
+            and not path.endswith("/media"):
+        return jsonify({"error": "Request too large"}), 413
+
+    if not RATE_LIMITS_ON:
+        return None
+    ip = _client_ip()
+    if not ip:
+        return None
+
+    until = _is_blocked(ip)
+    if until:
+        return _too_many(until - time.time(), api)
+
+    if _SCANNER_RE.search(path):
+        if _rate_limited(f"probe:{ip}", 5, 600):
+            _block(ip, 3600, f"vulnerability scanning ({path})")
+        return app.response_class("Not found", status=404, mimetype="text/plain")
+
+    if path.startswith("/static/") or path in ("/favicon.ico", "/robots.txt", "/apple-touch-icon.png"):
+        return None
+    if path == "/api/mpesa/callback":
+        # Signed and double-checked with PayHero; only a loose cap
+        return _too_many(60, True) if _rate_limited(f"cb:{ip}", 300, 60) else None
+
+    if api:
+        write = request.method in ("POST", "PUT", "PATCH", "DELETE")
+        if _MEDIA_RE.match(path):
+            # Uploads run 3 at a time and can be quick on fast connections, so they
+            # skip the per-second burst check; landlord login + this cap bound them
+            over = _rate_limited(f"m:{ip}", LIMIT_MEDIA_PER_MIN, 60)
+            if over:
+                return _too_many(60, api)
+            return None
+        if write:
+            bucket = _rate_limited(f"w:{ip}", LIMIT_WRITES_PER_MIN, 60)
+        else:
+            bucket = _rate_limited(f"r:{ip}", LIMIT_READS_PER_MIN, 60)
+        over = _rate_limited(f"burst:{ip}", LIMIT_BURST_PER_SEC, 1) or bucket
+    else:
+        over = _rate_limited(f"p:{ip}", LIMIT_PAGES_PER_MIN, 60)
+
+    if over:
+        if _rate_limited(f"strikes:{ip}", 25, 600):
+            _block(ip, 900, "kept hitting rate limits")
+        return _too_many(60, api)
+    return None
 
 @app.route("/api/unlock/initiate", methods=["POST"])
 @require_auth

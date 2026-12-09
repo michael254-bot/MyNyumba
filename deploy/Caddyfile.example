@@ -1,0 +1,51 @@
+# Caddy config for the Contabo server (/etc/caddy/Caddyfile).
+# Compare with your current file, copy over what's missing, then:
+#   sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy
+
+# Global options must come first. Slow-client protection for every site here.
+{
+	servers {
+		timeouts {
+			read_header 10s
+			read_body 60s
+			idle 2m
+		}
+	}
+}
+
+# Send the bare domain to www so Google only sees one version of the site
+mynyumbahomes.co.ke {
+	redir https://www.mynyumbahomes.co.ke{uri} permanent
+}
+
+www.mynyumbahomes.co.ke {
+	encode zstd gzip
+
+	# Biggest thing anyone should send is a 50 MB video through the fallback upload
+	request_body {
+		max_size 60MB
+	}
+
+	header {
+		-Server
+		-X-Powered-By
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+	}
+
+	# Gunicorn listens on localhost only (change 8000 if yours differs). Caddy passes on the real visitor IP,
+	# which the app's rate limiter reads from X-Forwarded-For
+	reverse_proxy 127.0.0.1:8000 {
+		header_up X-Real-IP {remote_host}
+		transport http {
+			dial_timeout 5s
+			response_header_timeout 60s
+		}
+	}
+
+	log {
+		output file /var/log/caddy/mynyumba.log {
+			roll_size 20MiB
+			roll_keep 5
+		}
+	}
+}
