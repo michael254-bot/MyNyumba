@@ -4,7 +4,7 @@
 const Legal = (() => {
   const UPDATED  = '15 November 2026';
   const EMAIL    = 'michaelmalaba3634@gmail.com';
-  const WHATSAPP = '+254 703 245 513';
+  const WHATSAPP = '+254 118 464 120';
 
   function shell(active, title, body) {
     document.getElementById('app').innerHTML = `
@@ -21,7 +21,7 @@ const Legal = (() => {
   }
 
   function contact() {
-    return `<a href="mailto:${EMAIL}">${EMAIL}</a> or WhatsApp <a href="https://wa.me/254703245513" target="_blank" rel="noopener">${WHATSAPP}</a>`;
+    return `<a href="mailto:${EMAIL}">${EMAIL}</a> or WhatsApp <a href="https://wa.me/254118464120" target="_blank" rel="noopener">${WHATSAPP}</a>`;
   }
 
   function terms() {

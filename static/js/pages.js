@@ -267,7 +267,7 @@ const Pages = (() => {
           <div class="footer-links-group">
             <h4>Help</h4>
             <div class="footer-links">
-              <a href="https://wa.me/254703245513" target="_blank" rel="noopener"><i class="ti ti-brand-whatsapp"></i> +254 703 245 513</a>
+              <a href="https://wa.me/254118464120" target="_blank" rel="noopener"><i class="ti ti-brand-whatsapp"></i> +254 118 464 120</a>
               <a href="mailto:michaelmalaba3634@gmail.com"><i class="ti ti-mail"></i> michaelmalaba3634@gmail.com</a>
             </div>
           </div>
@@ -663,8 +663,8 @@ const Pages = (() => {
       </div>` : `
       <div class="contact-lock-panel">
         ${unlockR.ok && unlockR.data.status === 'manual_review'
-          ? `<div class="review-box"><strong>We're checking your M-Pesa payment</strong>Code ${escHtml(unlockR.data.manual_code || '')}. The landlord's number appears here once we've matched it. Questions? WhatsApp <a href="https://wa.me/254703245513" target="_blank" rel="noopener" style="text-decoration:underline">+254 703 245 513</a>.</div>`
-          : `${unlockR.ok && unlockR.data.status === 'failed' && unlockR.data.review_note ? `<div class="form-error">${escHtml(unlockR.data.review_note)} If you did pay, WhatsApp +254 703 245 513 with the M-Pesa SMS.</div>` : ''}
+          ? `<div class="review-box"><strong>We're checking your M-Pesa payment</strong>Code ${escHtml(unlockR.data.manual_code || '')}. The landlord's number appears here once we've matched it. Questions? WhatsApp <a href="https://wa.me/254118464120" target="_blank" rel="noopener" style="text-decoration:underline">+254 118 464 120</a>.</div>`
+          : `${unlockR.ok && unlockR.data.status === 'failed' && unlockR.data.review_note ? `<div class="form-error">${escHtml(unlockR.data.review_note)} If you did pay, WhatsApp +254 118 464 120 with the M-Pesa SMS.</div>` : ''}
              <button class="btn-primary btn-block" onclick="Unlock.open('${jsStr(l.id)}','${jsStr(l.title)}')">Get landlord's number</button>
              <p class="book-note">Ksh 500, paid once by M-Pesa. You get their phone, WhatsApp and the exact address.</p>`}
       </div>`;
