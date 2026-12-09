@@ -614,6 +614,7 @@ const Pages = (() => {
     if (!r.ok) { app().innerHTML = emptyState('ti-building','This house isn\'t available','The landlord may have taken it down or it has been let.','Browse other houses',"Router.go('browse')") + footerHTML(); return; }
 
     const l          = r.data.listing;
+    document.title   = `${l.title} | MyNyumba`;
     const media      = r.data.media || [];
     const reviews    = r.data.reviews || [];
     const isUnlocked = unlockR.ok && unlockR.data.status === 'completed';

@@ -191,7 +191,19 @@ const Router = (() => {
     privacy:        () => Legal.privacy(),
   };
 
+  /* Tab titles for in-app navigation; the server sets the right one on a fresh page load */
+  const TITLES = {
+    home: 'MyNyumba: rental houses across Kenya', browse: 'Browse rental houses in Kenya | MyNyumba',
+    counties: 'Rental houses by county in Kenya | MyNyumba', dashboard: 'Your listings | MyNyumba',
+    'add-listing': 'List a house | MyNyumba', 'edit-listing': 'Edit listing | MyNyumba',
+    unlocks: 'Your unlocked houses | MyNyumba', profile: 'Your profile | MyNyumba', admin: 'Admin | MyNyumba',
+    terms: 'Terms of use | MyNyumba', privacy: 'Privacy policy | MyNyumba',
+  };
+  let firstRender = true;
+
   function go(route, params = {}, fromHistory = false) {
+    if (!firstRender && TITLES[route]) document.title = TITLES[route];
+    firstRender = false;
     currentRoute  = route;
     currentParams = params;
     if (!fromHistory) {
