@@ -1337,7 +1337,7 @@ def unlock_status(user, listing_id):
 
 # ── MANUAL M-PESA PAYMENTS (fallback when the STK prompt doesn't work) ───────
 MANUAL_PAYMENTS_ON  = os.getenv("MANUAL_PAYMENTS", "true").lower() != "false"
-MANUAL_PAY_NUMBER   = os.getenv("MANUAL_PAYMENT_NUMBER", "0703 245 513")
+MANUAL_PAY_NUMBER   = os.getenv("MANUAL_PAYMENT_NUMBER", "0118 464 120")
 MANUAL_PAY_NAME     = os.getenv("MANUAL_PAYMENT_NAME", "")      # name M-Pesa shows when sending, if you want tenants to check it
 MPESA_CODE_RE       = re.compile(r"^[A-Z0-9]{10}$")
 

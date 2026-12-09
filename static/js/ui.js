@@ -266,7 +266,7 @@ const Unlock = (() => {
       Router.go('listing', { id: _listingId });
     } else if (r.data.already_unlocked) {
       closeAllModals(); Router.go('listing', { id: _listingId });
-    } else { showEl(errEl); errEl.textContent = r.data.error || 'That didn\'t send. Try again or WhatsApp us on +254 703 245 513.'; }
+    } else { showEl(errEl); errEl.textContent = r.data.error || 'That didn\'t send. Try again or WhatsApp us on +254 118 464 120.'; }
   }
 
   function open(listingId, title) {
@@ -341,7 +341,7 @@ const Unlock = (() => {
           showEl(errEl);
           errEl.textContent = r.status === 401
             ? 'Your session has expired. Log in again to finish.'
-            : 'We couldn\'t confirm the payment. If M-Pesa took the money, WhatsApp us on +254 703 245 513 with the confirmation message.';
+            : 'We couldn\'t confirm the payment. If M-Pesa took the money, WhatsApp us on +254 118 464 120 with the confirmation message.';
         }
         hideEl(sucEl);
         const btn = el('unlock-submit-btn');
